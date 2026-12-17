@@ -87,6 +87,38 @@ class ServerTest(unittest.TestCase):
         it = json.loads(self.req(f'items/{it["id"]}/shot', {'shot': DATA_PNG})[1])['item']
         self.assertEqual([f['kind'] for f in it['files']].count('shot'), 1)   # 替换而不是追加
 
+    def test_voice_tour(self):
+        self.ip = '192.0.2.37'
+        import struct
+        raw = struct.pack('<4sI4s4sIHHIIHH4sI', b'RIFF',32036,b'WAVE',b'fmt ',16,1,1,16000,32000,2,16,b'data',32000) + bytes(32000)
+        events = [dict(type='page',ms=0,page='index.html',title='首页',value='private'),
+                  dict(type='click',ms=400,page='work.html',title='工作台',label='新建',x=31,y=80)]
+        voice = dict(audio=base64.b64encode(raw).decode(), uid='a'*32, events=events)
+        for invalid in [dict(audio=DATA_PNG),dict(events=[]),dict(events=[dict(events[0], ms=1100)]),
+                        dict(events=[dict(events[0],page='https://example.com/')]),dict(events=[dict(events[1],x=120)])]:
+            st, _, _ = self.req('items', dict(page='index.html', body='语音测试',voice=dict(voice,**invalid)))
+            self.assertEqual(st,400)
+        it = self.new_item(voice=voice)
+        self.assertEqual(it['voice']['ms'],1000)
+        self.assertNotIn('private',str(it))
+        self.assertEqual(self.new_item(voice=voice)['id'],it['id'])
+        path = 'items/%d/' % it['id']
+        self.assertEqual(self.req(path+'voice.wav',code='')[0],401)
+        self.assertEqual(self.req(path+'voice.wav'),(200,raw,'audio/wav'))
+        self.assertIn(it['id'],json.loads(self.req('voice/pending',key='agent-key')[1])['items'])
+        data = [{'ms':300,'text':'找不到新建入口'}]
+        self.assertEqual(self.req(path+'transcript',data)[0],403)
+        self.assertEqual(self.req(path+'transcript',data,key='agent-key')[0],200)
+        self.assertEqual(self.req(path+'transcript',data,key='agent-key')[0],409)
+        err, result = self.call('get_task', {'id':it['id']})
+        self.assertFalse(err)
+        self.assertEqual(json.loads(result)['voice']['speech'], data)
+        self.assertIn('找不到新建入口',self.req('export.md')[1].decode())
+        self.assertIn('工作台',self.req('export.md')[1].decode())
+        self.assertEqual(self.req(path+'delete',{})[0],200)
+        self.assertEqual(self.req(path+'voice.wav')[0],404)
+
+
     def test_rejects_fake_image(self):
         fake = 'data:image/png;base64,' + base64.b64encode(b'<svg onload=alert(1)>').decode()
         st, b, _ = self.req('items', dict(page='x', body='y', images=[fake])); self.assertEqual(st, 400)

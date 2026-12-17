@@ -159,7 +159,7 @@
   @media (max-width: 640px) { .dock { left: 8px; bottom: 8px; } .dock .lbl { display: none; } .drawer { width: 100vw; } }
   </style>
   <div class="pins"></div><div class="hl"><b></b></div>
-  <div class="dock" hidden><button class="unfold" title="展开批注条"><span>✎</span><span class="n">0</span></button><button class="main" title="点选页面上要批注的位置"><span>✎</span><span class="lbl">批注</span></button><button class="boxb" title="拖一个框，框出要改的区域"><span>▭</span><span class="lbl">框选</span></button><button class="cnt" title="本页批注"><span class="lbl">本页</span><span class="n">0</span></button><span class="more"><button class="mb" title="更多">⋯</button><div class="menu"><div class="who"></div><button data-a="pins">隐藏页面上的标记</button><button data-a="all">全站批注</button><a data-a="sum" target="_blank">汇总页 / 导出给 agent ↗</a><span class="lks"></span><button data-a="name">改姓名</button><button data-a="out">退出批注</button></div></span><button class="fold" title="收起批注条（不挡页面）">‹</button></div>
+  <div class="dock" hidden><button class="unfold" title="展开批注条"><span>✎</span><span class="n">0</span></button><button class="main" title="点选页面上要批注的位置"><span>✎</span><span class="lbl">批注</span></button><button class="boxb" title="拖一个框，框出要改的区域"><span>▭</span><span class="lbl">框选</span></button><button class="record" aria-label="录音" title="录音走查，记录页面和点击"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg><span class="lbl">录音</span></button><button class="cnt" title="本页批注"><span class="lbl">本页</span><span class="n">0</span></button><span class="more"><button class="mb" title="更多">⋯</button><div class="menu"><div class="who"></div><button data-a="pins">隐藏页面上的标记</button><button data-a="all">全站批注</button><a data-a="sum" target="_blank">汇总页 / 导出给 agent ↗</a><span class="lks"></span><button data-a="name">改姓名</button><button data-a="out">退出批注</button></div></span><button class="fold" title="收起批注条（不挡页面）">‹</button></div>
   <div class="drawer"><div class="dh"><div class="t"><b>批注</b><button class="x" title="关闭">×</button></div><div class="tabs"></div></div><div class="list"></div></div>
   <div class="toast"></div>`;
   /* 严格 CSP（style-src 只放行 nonce 的页面）会拦住内联 <style> 和 style=""：样式改用可构造样式表，style 属性用 CSSOM 补上；没有 CSP 的页面不受影响。来自好设计站上的修复。 */
@@ -321,7 +321,7 @@
       <span class="stag" style="background:${SCOL[it.status] || '#6B7280'}">${STAT[it.status] || it.status}</span></div>
       ${scope === 'all' ? `<a class="pg" href="${esc(linkOf(it))}">${esc(it.title || it.page)}</a>` : ''}
       ${(it.files || []).length ? `<div class="shots">${it.files.map(f => `<img data-fid="${f.id}" class="${f.kind === 'shot' ? 'big' : ''}" alt="${f.kind === 'shot' ? '批注位置截图' : '附图'}" title="${f.kind === 'shot' ? '批注位置截图' : '附图'} · 点击放大">`).join('')}</div>` : ''}
-      ${it.quote ? `<p class="quote">${esc(it.quote)}</p>` : ''}<p class="b">${esc(it.body)}</p>${here && loc && !loc.ok ? '<div class="gone">页面内容已变化，标记按原坐标显示</div>' : ''}
+      ${it.quote ? `<p class="quote">${esc(it.quote)}</p>` : ''}<p class="b">${esc(it.body)}</p>${it.voice ? `<a class="pg" target="_blank" rel="noopener" href="${esc(new URL('voice.html?item='+it.id,SRC).href)}">回听录音 · ${it.voice.speech.length?'查看转写':'走查时间轴'} ↗</a>` : ''}${here && loc && !loc.ok ? '<div class="gone">页面内容已变化，标记按原坐标显示</div>' : ''}
       ${it.replies.length ? `<div class="reps">${it.replies.map(x => repHTML(x, it)).join('')}</div>` : ''}
       ${role === 'admin' && (DECIDE[it.status] || []).length ? `<div class="dec"><span>${it.status === 'review' ? '验收' : it.status === 'question' ? '请决定' : '负责人'}</span>${DECIDE[it.status].map(([a, n], i) => `<button data-dec="${a}" class="${i === 0 && a !== 'wontfix' && a !== 'reopen' ? 'go' : ''}">${n}</button>`).join('')}</div>` : ''}
       <div class="ra"><input type="text" placeholder="回复…（可粘贴图片）" maxlength="1000"><label class="imgb" title="添加图片">图片<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple></label><button class="btn rp">回复</button>${it.mine || role === 'admin' ? '<button class="lk del">删除</button>' : ''}</div></div>`; }
@@ -369,6 +369,22 @@
   const menu = $('.menu'); $('.mb').onclick = e => { e.stopPropagation(); menu.classList.toggle('on'); };
   if (LS.get('fold')) dock.classList.add('folded');
   document.addEventListener('click', () => menu.classList.remove('on'));
+  let voiceWindow;
+  $('.record').onclick = () => {
+    if (voiceWindow && !voiceWindow.closed) { voiceWindow.focus(); return; }
+    if ($('iframe[data-voice]')) return;
+    const url = new URL('voice.html', SRC);
+    if (url.origin !== location.origin) return toast('录音走查需要与网站同源的批注服务。');
+    if (innerWidth > 650) {
+      voiceWindow = window.open(url.href, '_blank', 'popup,width=458,height=740,resizable=yes,scrollbars=yes');
+      if (voiceWindow) return;
+    }
+    const frame = document.createElement('iframe');
+    frame.dataset.voice = '1'; frame.title = '录音批注';
+    frame.allow = 'microphone'; frame.src = url.href;
+    frame.style.cssText = 'position:fixed;inset:0;margin:auto;width:min(96vw,460px);height:min(92dvh,680px);border:none;border-radius:16px;box-shadow:0 0 0 100vmax #18202e88;background:white;z-index:2';
+    root.append(frame);
+  };
   menu.onclick = e => { const a = e.target.dataset.a; if (!a) return; menu.classList.remove('on');
     if (a === 'pins') { showPins = !showPins; LS.set('pins', showPins ? '' : 'off'); e.target.textContent = showPins ? '隐藏页面上的标记' : '显示页面上的标记'; renderPins(); }
     if (a === 'all') openDrawer('all'); if (a === 'name') askName();

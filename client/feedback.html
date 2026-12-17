@@ -317,7 +317,7 @@
   const pass = it => { const q = F.q.toLowerCase();
     return (F.st === 'all' || (F.st === 'todo' ? isOpen(it) : it.status === F.st)) && (!F.kind || it.kind === F.kind) && (!F.page || it.page === F.page)
       && (!F.asg || (F.asg === '-' ? !it.assignee : it.assignee === F.asg))
-      && VIEW !== 'pf' && (!F.who || it.author === F.who || it.replies.some(r => r.author === F.who)) && (!q || (it.body + ' ' + (it.quote || '') + ' ' + it.replies.map(r => r.body).join(' ')).toLowerCase().includes(q)); };
+      && VIEW !== 'pf' && (!F.who || it.author === F.who || it.replies.some(r => r.author === F.who)) && (!q || (it.body + ' ' + (it.voice?.speech || []).map(x => x.text).join('') + ' ' + (it.quote || '') + ' ' + it.replies.map(r => r.body).join(' ')).toLowerCase().includes(q)); };
   const REQ = '_requests';
   const href = it => { if (it.page === REQ) return '#item-' + it.id; const u = it.url || it.page; return u + (u.includes('?') ? '&' : '?') + 'fbid=' + it.id; };
   function renderList() { const rows = VIEW === 'pf' ? [] : ITEMS.filter(pass), box = $('#list');
@@ -337,7 +337,7 @@
     return t && !b.startsWith(t) ? t + '：' + b : b; };
   function bcard(it) { const shot = (it.files || []).find(f => f.kind === 'shot'), n = it.replies.filter(r => r.kind !== 'status').length;
     return `<div class="bc${it.id === OPEN ? ' sel' : ''}" data-open="${it.id}" draggable="${matchMedia('(pointer:fine)').matches}">
-      <span class="t">${esc(titleOf(it).slice(0, 160))}</span>${shot ? `<img class="th" data-fid="${shot.id}" alt="">` : ''}
+      <span class="t">${esc(titleOf(it).slice(0, 160))}</span>${it.voice?.speech.length ? `<span class="last">${esc(it.voice.speech.map(x => x.text).join('').slice(0,90))}</span>` : ''}${shot ? `<img class="th" data-fid="${shot.id}" alt="">` : ''}
       ${it.signal && ['approved', 'doing'].includes(it.status) ? `<span class="sig">负责人：${esc(({ approve: '可以做', choose: '选方案', rework: '再改', revert: '改回来' })[it.signal] || it.signal)}${it.signal_note ? ' · ' + esc(it.signal_note.slice(0, 40)) : ''}</span>` : ''}
       ${(() => { const d = it.status === 'doing' && doingOf(it.id); if (!d) return ''; return d.stuck ? `<span class="stuck">可能卡住了 · ${esc(d.who)} 已经 ${mins(d.last)} 没有动静</span>` : `<span class="wk">${esc(d.who)} 处理中 · ${mins(d.since)}</span>`; })()}
       ${(() => { const l = [...it.replies].reverse().find(r => r.kind !== 'status' || /处理中/.test(r.body)); if (!l) return ''; const k = ({ report: '交付', proposal: '方案', check: '核对', decision: '决定' })[l.kind];
@@ -420,6 +420,7 @@
         ${it.assignee || it.mine || role === 'admin' ? (it.mine || role === 'admin' ? `<button class="asg" data-asg title="改负责方">负责方 ${esc(it.assignee || '（未定）')} ✎</button>` : `<span class="asg">负责方 ${esc(it.assignee)}</span>`) : ''}
         <span class="stag" style="background:${SCOL[it.status] || '#6B7280'}">${STAT[it.status] || it.status}</span></div>
         ${it.page === REQ && it.title ? `<p class="body" style="font-weight:600;margin-bottom:0">${esc(it.title)}</p>` : ''}${it.quote ? `<p class="q">${esc(it.quote)}</p>` : ''}<p class="body">${esc(it.body)}</p>
+        ${it.voice ? `<p class="body"><a href="voice.html?item=${it.id}" target="_blank" rel="noopener">▶ 回听录音 · ${it.voice.events.length} 条位置记录 ↗</a></p><p class="q">${it.voice.speech.length?esc(it.voice.speech.map(x=>x.text).join(' ').slice(0,320)):'等待 AI 转写，可先听原音'}</p>` : ''}
         ${imgs.length ? `<div class="imgs">${imgs.map(f => `<img data-fid="${f.id}" alt="附图">`).join('')}</div>` : ''}
         ${it.replies.length ? `<div class="thread">${it.replies.map(r => msg(r, it)).join('')}</div>` : ''}
         ${role === 'admin' && (DECIDE[it.status] || []).length ? `<div class="dec"><span>${it.status === 'review' ? '验收' : it.status === 'question' ? '请决定' : '负责人'}</span>${DECIDE[it.status].map(([a, nm], i) => `<button data-dec="${a}" class="${i === 0 && a !== 'wontfix' && a !== 'reopen' ? 'go' : ''}">${nm}</button>`).join('')}</div>` : ''}
