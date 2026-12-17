@@ -33,7 +33,7 @@ class ServerTest(unittest.TestCase):
                     'open(%r, "a").write("|".join([e["FB_DEPLOY_ACTION"], e["FB_DEPLOY_ID"], e["FB_DEPLOY_REF"], e["FB_ROLLBACK_ID"], str("FB_TEAM_CODE" in e)]) + "\\n")\n'
                     'time.sleep(float(e["FB_DEPLOY_REF"][5:]) if e["FB_DEPLOY_REF"].startswith("slow-") else 0)\n'
                     'print("done", e["FB_DEPLOY_ID"]); sys.exit(1 if e["FB_DEPLOY_REF"] == "bad" else 0)\n' % cls.log)
-        env = dict(os.environ, FB_LINKS=json.dumps([{'name': '内部看板', 'url': '/admin/home.html', 'roles': ['admin'], 'dock': True}, {'name': '规范', 'url': 'https://example.com/spec'}, {'name': '坏的', 'url': 'javascript:alert(1)'}]), FB_TEAM_CODE='team-code', FB_ADMIN_CODE='admin-code', FB_AGENT_CODE='agent-key', FB_AGENT_ENROLL='enroll-once', FB_STUCK_MIN='0', FB_DB=os.path.join(cls.tmp.name, 'fb.db'), FB_PORT=str(cls.port), FB_SITE='https://example.com/',
+        env = dict(os.environ, FB_LINKS=json.dumps([{'name': '内部看板', 'url': '/admin/home.html', 'roles': ['admin'], 'dock': True}, {'name': '规范', 'url': 'https://example.com/spec'}, {'name': '坏的', 'url': 'javascript:alert(1)'}]), FB_TEAM_CODE='team-code', FB_ADMIN_CODE='admin-code', FB_AGENT_CODE='agent-key', FB_TRANSCRIBE_CODE='speech-key', FB_AGENT_ENROLL='enroll-once', FB_STUCK_MIN='0', FB_DB=os.path.join(cls.tmp.name, 'fb.db'), FB_PORT=str(cls.port), FB_SITE='https://example.com/',
                    FB_NOTIFY_URL=f'http://127.0.0.1:{cls.hook.server_port}/hook', FB_DEPLOY_CMD=f'{sys.executable} -I {script}')
         cls.proc = subprocess.Popen([sys.executable, '-I', os.path.join(ROOT, 'server', 'fb_server.py')], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         cls.base = f'http://127.0.0.1:{cls.port}/api/fb/'
@@ -86,6 +86,43 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(it['status'], 'done'); self.assertIn('已完成', it['replies'][-1]['body'])   # 负责人可以直接定为已完成（agent 的见 test_team_cannot_bypass_owner）
         it = json.loads(self.req(f'items/{it["id"]}/shot', {'shot': DATA_PNG})[1])['item']
         self.assertEqual([f['kind'] for f in it['files']].count('shot'), 1)   # 替换而不是追加
+
+    def test_voice_tour(self):
+        self.ip = '192.0.2.37'
+        import struct
+        raw = struct.pack('<4sI4s4sIHHIIHH4sI', b'RIFF',32036,b'WAVE',b'fmt ',16,1,1,16000,32000,2,16,b'data',32000) + bytes(32000)
+        events = [dict(type='page',ms=0,page='index.html',title='首页',value='private'),
+                  dict(type='click',ms=400,page='work.html',title='工作台',label='新建',x=31,y=80)]
+        voice = dict(audio=base64.b64encode(raw).decode(), uid='a'*32, events=events)
+        for invalid in [dict(audio=DATA_PNG),dict(events=[]),dict(events=[dict(events[0], ms=1100)]),
+                        dict(events=[dict(events[0],page='https://example.com/')]),dict(events=[dict(events[1],x=120)])]:
+            st, _, _ = self.req('items', dict(page='index.html', body='语音测试',voice=dict(voice,**invalid)))
+            self.assertEqual(st,400)
+        it = self.new_item(voice=voice)
+        self.assertEqual(it['voice']['ms'],1000)
+        self.assertNotIn('private',str(it))
+        self.assertEqual(self.new_item(voice=voice)['id'],it['id'])
+        path = 'items/%d/' % it['id']
+        self.assertEqual(self.req(path+'voice.wav',code='')[0],401)
+        self.assertEqual(self.req(path+'voice.wav'),(200,raw,'audio/wav'))
+        self.assertIn(it['id'],json.loads(self.req('voice/pending',key='agent-key')[1])['items'])
+        data = [{'ms':300,'text':'找不到新建入口'}]
+        self.assertEqual(self.req(path+'transcript',data)[0],403)
+        self.assertEqual(self.req('items',key='speech-key')[0],403)
+        self.assertEqual(self.req('mcp',{},key='speech-key')[0],403)
+        self.assertEqual(self.req('voice/pending',key='speech-key')[0],200)
+        self.assertEqual(self.req(path+'voice.wav',key='speech-key')[0],200)
+        self.assertEqual(self.req(path+'transcript',data,key='speech-key')[0],200)
+        self.assertEqual(self.req(path+'voice.wav',key='speech-key')[0],409)
+        self.assertEqual(self.req(path+'transcript',data,key='agent-key')[0],409)
+        err, result = self.call('get_task', {'id':it['id']})
+        self.assertFalse(err)
+        self.assertEqual(json.loads(result)['voice']['speech'], data)
+        self.assertIn('找不到新建入口',self.req('export.md')[1].decode())
+        self.assertIn('工作台',self.req('export.md')[1].decode())
+        self.assertEqual(self.req(path+'delete',{})[0],200)
+        self.assertEqual(self.req(path+'voice.wav')[0],404)
+
 
     def test_rejects_fake_image(self):
         fake = 'data:image/png;base64,' + base64.b64encode(b'<svg onload=alert(1)>').decode()

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>录音批注 · 团队反馈</title>
+<style>
+:root{font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#1e2634;background:#f7f8fa}
+*{box-sizing:border-box}
+body{margin:0}
+main{max-width:620px;margin:auto;padding:18px 20px 32px}
+header,.line,.tools,section button{display:flex;align-items:center;gap:8px}
+header,.line{justify-content:space-between}
+header{margin-bottom:18px}
+h1,h2,p{margin:0}
+h1{font-size:19px;letter-spacing:.2px}
+h2{font-size:15px}
+p{font-size:14px;color:#505d70}
+button,a,textarea{font:inherit}
+button,a{cursor:pointer;border:0;border-radius:10px;padding:10px 14px;background:white;color:#27354a;text-decoration:none;font-weight:600}
+button:hover,a:hover{box-shadow:inset 0 0 0 2px #d5dbe5}
+button:disabled{opacity:.52;cursor:default}
+button:focus-visible,a:focus-visible{outline:3px solid #4184da}
+[hidden]{display:none!important}
+#meter{border-radius:18px;color:white;background:#1f2632;padding:19px 20px 15px;margin-bottom:18px}
+#meter p{color:#c4cddb;font-size:13px;overflow-wrap:anywhere}
+#status{color:#ffbc48;font-weight:600;font-size:14px}
+time{font-size:32px;letter-spacing:1px;font-variant-numeric:tabular-nums}
+canvas{width:100%;height:49px;display:block;margin:7px 0 12px}
+#intro p{margin:10px 0 18px}
+.primary{color:#19212e;background:#ffb533;flex:1;text-align:center}
+#stop{color:white;background:#b73639}
+.tools{margin:12px 0;flex-wrap:wrap}
+.tools>*{min-height:45px;justify-content:center}
+#start{width:100%;display:block;margin:16px 0}
+small{font-size:13px;color:#626e80}
+audio{width:100%;height:44px;display:block;margin:10px 0}
+textarea{display:block;width:100%;margin:7px 0 0;border:1px solid #ccd4df;padding:10px 12px;resize:vertical;border-radius:11px;min-height:76px}
+#message{white-space:pre-wrap;overflow-wrap:anywhere;color:#8d3415;margin:10px 0}
+#trail{list-style:none;margin:10px 0;padding:0;border-radius:14px;background:white;overflow:hidden}
+li{display:flex;align-items:center;gap:4px;padding:9px 10px;line-height:1.45;border-bottom:1px solid #eef0f2;overflow-wrap:anywhere}
+li:last-child{border:0}
+li[data-type=speech]{background:#fff9ee}
+li.active{box-shadow:inset 3px 0 #e99d23;background:#fff3d8}
+.jump{font:600 13px/1.5 ui-monospace,monospace;color:#315c95;padding:10px 6px;font-variant-numeric:tabular-nums;background:none}
+.map{display:inline-block;vertical-align:middle;position:relative;margin-right:8px;width:34px;height:22px;background:#f2f5fa;border:1px solid #acb8c9;border-radius:3px}
+.map:after{position:absolute;content:"";left:var(--x);top:var(--y);transform:translate(-50%,-50%);width:6px;height:6px;border-radius:50%;background:#c24024}
+li>div{flex:1;font-size:14px}
+li small{display:block;margin-top:3px;font-size:12px}
+.remove{padding:8px 10px;color:#7a4650;font-size:13px}
+#success{background:#dff3e9;padding:16px;border-radius:14px}
+#success a{display:block;text-align:center;margin-top:10px}
+@media(max-width:380px){main{padding:14px}.tools>*{padding:9px}time{font-size:26px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>录音批注</h1><button id="close">关闭</button></header>
+<div id="meter">
+  <div class="line"><span id="status">准备录音</span><time id="timer">00:00</time></div>
+  <canvas id="wave" width="800" height="98" aria-hidden="true"></canvas>
+  <p id="page">只跟随发起录音的页面</p>
+</div>
+<div id="message" role="status"></div>
+<section id="intro" hidden>
+  <h2>边看页面，边说想改的地方</h2>
+  <p id="guide">开始后回到原页面，正常浏览和点击。保留这个窗口，同一标签页内切换本站页面可以连续录音。</p>
+  <p>将记录麦克风声音、页面标题与路径、点击位置和滚动进度。请先征得在场人的同意，避开敏感内容。不会录屏或采集输入框的值。</p>
+  <small>每次最多 5 分钟。提交前仅在内存中保存，关闭即丢弃。提交后，团队和接入的 AI 可以回听并转写。</small>
+  <button class="primary" id="start">开始录音</button>
+</section>
+<section id="controls" hidden>
+  <div class="tools"><button id="pause">暂停</button><button id="mark" class="primary">标记此刻</button><button id="stop">结束录音</button></div>
+</section>
+<section id="listen" hidden>
+  <audio id="sound" controls></audio>
+  <div class="line"><small id="caption"></small><a id="download" download="页面走查.wav">下载原音</a></div>
+</section>
+<section id="review" hidden>
+  <label for="note"><b>给团队和 AI 的说明</b></label>
+  <textarea id="note" rows="2" maxlength="1200" placeholder="可选，例如先处理工作台的入口问题"></textarea>
+  <div class="tools"><button id="discard">放弃</button><button class="primary" id="upload">提交给团队和 AI</button></div>
+  <p>提交包含整段原音。删除下方的位置记录不会剪掉对应声音。</p>
+</section>
+<section id="success" hidden><b id="result"></b><a id="open">查看录音与转写</a><a href="feedback.html">进入任务中心</a></section>
+<section id="timeline" hidden>
+  <div class="line"><h2>走查时间轴</h2><small id="count"></small></div>
+  <ol id="trail"></ol>
+</section>
+</main>
+<script src="voice.js"></script>
+</body></html>

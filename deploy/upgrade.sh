@@ -39,7 +39,7 @@ PORT="$(getenv FB_PORT)"; PORT="${PORT:-18810}"; PREFIX="$(getenv FB_PREFIX)"; P
 echo "程序目录：$APP"; echo "程序：$SERVER_FILE"; echo "前端：$CLIENT_DIR"; echo "数据库：$DB"; echo "配置：${ENVF:-（没有 EnvironmentFile）}"; echo "端口：$PORT  前缀：$PREFIX  运行用户：$RUNAS"
 
 say "2. 检查服务器上的程序是不是原版"
-FILES="server/fb_server.py client/fb-loader.js client/feedback.js client/fb-media.js client/feedback.html client/demo.html"
+FILES="server/fb_server.py client/fb-loader.js client/feedback.js client/fb-media.js client/feedback.html client/demo.html client/voice.html client/voice.js client/voice-worklet.js"
 live() { case "$1" in server/fb_server.py) echo "$SERVER_FILE";; client/*) echo "$CLIENT_DIR/${1#client/}";; esac; }
 changed=""
 for f in $FILES; do
