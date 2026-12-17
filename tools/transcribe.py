@@ -1,6 +1,5 @@
 """Transcribe submitted reviews on a trusted machine with a cached faster-whisper model."""
 import argparse
-import io
 import json
 import os
 import time
@@ -22,7 +21,7 @@ def run():
     parser.add_argument('--watch', action='store_true', help='keep checking for submitted recordings')
     args = parser.parse_args()
     api = os.environ.get('FB_API', '').rstrip('/') + '/'
-    key = os.environ.get('FB_KEY', '')
+    key = os.environ.get('FB_TRANSCRIBE_CODE') or os.environ.get('FB_KEY', '')
     endpoint = urllib.parse.urlsplit(api)
     if not key or not (endpoint.scheme == 'https' or
                        endpoint.scheme == 'http' and endpoint.hostname in ('localhost', '127.0.0.1', '::1')):
@@ -52,12 +51,17 @@ def run():
             if type(iid) is not int:
                 continue
             if model is None:
+                import numpy as np
                 from faster_whisper import WhisperModel
-                model = WhisperModel(args.model, device='cpu', compute_type='int8', local_files_only=True)
+                model = WhisperModel(args.model, device='cpu', compute_type='int8', cpu_threads=2, local_files_only=True)
             root = 'items/%d/' % iid
             try:
                 audio = request(root + 'voice.wav')
-                segments, _ = model.transcribe(io.BytesIO(audio), language=args.language,
+                # The server only accepts canonical PCM16 mono 16 kHz. No media container decoder needed.
+                if audio[:4] != b'RIFF' or audio[8:16] != b'WAVEfmt ' or audio[36:40] != b'data':
+                    raise ValueError('unexpected recording format')
+                pcm = np.frombuffer(audio, dtype='<i2', offset=44).astype(np.float32) / 32768.0
+                segments, _ = model.transcribe(pcm, language=args.language,
                     vad_filter=True, word_timestamps=True, condition_on_previous_text=False, beam_size=3,
                     initial_prompt=args.terms[:300] or None)
                 cues = []

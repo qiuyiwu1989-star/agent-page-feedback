@@ -116,6 +116,8 @@ STATUSES = {'open': '待处理', 'question': '待决定', 'approved': '可以做
 ACTIONS = {'approve': ('可以做', 'approved'), 'choose': ('选方案', 'approved'), 'accept': ('通过', 'done'), 'rework': ('再改', 'approved'),
            'revert': ('改回来', 'approved'), 'wontfix': ('不改', 'wontfix'), 'reopen': ('重新打开', 'open')}
 AGENT = os.environ.get('FB_AGENT_CODE', '')
+TRANSCRIBE = os.environ.get('FB_TRANSCRIBE_CODE', '')
+VOICE_QUOTA = int(os.environ.get('FB_VOICE_QUOTA_MB', '0')) * 1024**2
 ENROLL = os.environ.get('FB_AGENT_ENROLL', '')
 AGENT_HASHES = set()   # 登记过的 agent 口令指纹（sha256）
 DEPLOY_CMD = os.environ.get('FB_DEPLOY_CMD', '').strip()
@@ -438,6 +440,7 @@ class H(BaseHTTPRequestHandler):
 
     def role(self):
         code = self.headers.get('X-FB-Code', '') or self.headers.get('X-FB-Key', '') or (parse_qs(urlparse(self.path).query).get('code') or [''])[0]
+        if TRANSCRIBE and hmac.compare_digest(code, TRANSCRIBE): return 'asr'
         if ADMIN and hmac.compare_digest(code, ADMIN): return 'admin'
         if AGENT and hmac.compare_digest(code, AGENT): return 'agent'
         if code and AGENT_HASHES and sha(code) in AGENT_HASHES: return 'agent'
@@ -459,8 +462,12 @@ class H(BaseHTTPRequestHandler):
         if method == 'GET' and (p == 'client' or p.startswith('client/')): return self.static(p[7:] or 'feedback.html')
         ip = self.ip()
         if method == 'POST' and p == 'agent-enroll': return self.enroll(ip)
-        if p == 'mcp': return self.mcp(method, ip)
         role = self.role()
+        if role == 'asr' and not (
+                method == 'GET' and (p == 'voice/pending' or re.fullmatch(r'items/[0-9]+/voice[.]wav', p))
+                or method == 'POST' and re.fullmatch(r'items/[0-9]+/transcript', p)):
+            return self.send(403, {'error': '仅限语音转写'})
+        if p == 'mcp': return self.mcp(method, ip)
         if role is None:
             if limited(FAILS, ip, 10, 600): return self.send(429, {'error': '尝试次数太多，请 10 分钟后再试'})
             return self.send(401, {'error': '口令不对'})
@@ -479,7 +486,7 @@ class H(BaseHTTPRequestHandler):
                     for r in rows: r['mine'] = r['id'] in mine
                     return self.send(200, {'items': rows, 'role': role, 'links': links_for(role)})
                 if method == 'GET' and p == 'voice/pending':
-                    if role not in ('admin','agent'): return self.send(403, {'error': '需要 Agent 或负责人口令'})
+                    if role not in ('admin','agent','asr'): return self.send(403, {'error': '仅限转写服务、Agent 或负责人'})
                     ids = c.execute('SELECT item FROM recordings JOIN items ON id=item WHERE deleted=0 AND speech IS NULL ORDER BY item LIMIT 100')
                     return self.send(200, {'items': [row[0] for row in ids]})
                 vm = re.fullmatch(r'items/([0-9]{1,15})/(voice|voice[.]wav|transcript)', p)
@@ -487,12 +494,14 @@ class H(BaseHTTPRequestHandler):
                     iid, part = int(vm[1]), vm[2]
                     v = recording(c, iid)
                     if not v: return self.send(404, {'error': '找不到该录音'})
+                    if role == 'asr' and v['speech']:
+                        return self.send(409, {'error': '已经转写'})
                     if method == 'GET' and part == 'voice.wav':
                         return self.send(200, raw=c.execute('SELECT audio FROM recordings WHERE item=?', (iid,)).fetchone()[0], ctype='audio/wav')
                     if method == 'GET' and part == 'voice':
                         return self.send(200, v)
                     if method == 'POST' and part == 'transcript':
-                        if role not in ('admin', 'agent'): return self.send(403, {'error': '需要 Agent 或负责人口令'})
+                        if role not in ('admin', 'agent', 'asr'): return self.send(403, {'error': '仅限转写服务、Agent 或负责人'})
                         if v['speech']: return self.send(409, {'error': '已有转写'})
                         transcript = clean_speech(self.body(), v['ms'])
                         c.execute('UPDATE recordings SET speech=? WHERE item=?', (transcript, iid))
@@ -506,6 +515,8 @@ class H(BaseHTTPRequestHandler):
                         if d.get('shot') or d.get('images'): raise ValueError('录音请单独提交')
                         old = c.execute('SELECT item FROM recordings WHERE uid=?', (voice[0],)).fetchone()
                         if old: return self.send(200, {'item': {'id': old[0]}})
+                        if VOICE_QUOTA and c.execute('SELECT COALESCE(SUM(length(audio)),0) FROM recordings').fetchone()[0] + len(voice[3]) > VOICE_QUOTA:
+                            return self.send(507, {'error': '项目录音空间已满，请下载原音并联系负责人。'})
                         if shutil.disk_usage(os.path.dirname(os.path.abspath(DB))).free < 512*1024**2:
                             return self.send(503, {'error': '录音存储空间不足，请下载后再试'})
                     asg = clip(d.get('assignee'), 40).strip() or assignee_in(txt)

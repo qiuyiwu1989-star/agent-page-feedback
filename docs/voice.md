@@ -19,14 +19,14 @@
 
 ## 离线转写
 
-插件服务本身仍只用 Python 标准库。可在可信机器上另启一个转写进程。从受管环境提供 FB_API 和 FB_KEY（Agent 口令），使用预先准备的 faster-whisper 模型目录或已缓存的模型名。设置 --terms 可以改善行业术语识别。
+插件服务本身仍只用 Python 标准库。可在可信机器上另启一个转写进程。从受管环境提供 FB_API 和单独生成的 FB_TRANSCRIBE_CODE（主服务、转写进程使用同一专用值，仅允许取待转写编号、取未转写音频和写入转写，不能读工单或拍板）。未设置专用口令时可用 FB_KEY（Agent 口令），使用预先准备的 faster-whisper 模型目录或已缓存的模型名。设置 --terms 可以改善行业术语识别。
 
 ```sh
 python3 -m pip install faster-whisper
 python3 tools/transcribe.py --model small --language zh --terms '器型、纹样、掐丝、点蓝' --watch
 ```
 
-不加 --watch 只处理一轮。未配置时仍可以回听、下载或由 Agent 自行转写。模型只从本地载入。转写进程从团队服务取音频，识别后只回传带时间戳的文字。请按预计音频总量安排存储、备份和清理。
+不加 --watch 只处理一轮。未配置时仍可以回听、下载或由 Agent 自行转写。模型只从本地载入。转写进程从团队服务取音频，识别后只回传带时间戳的文字。可用 FB_VOICE_QUOTA_MB 限制项目原音总量。请按预计音频总量安排存储、备份和清理。
 
 ## Agent 接口
 
@@ -36,5 +36,5 @@ python3 tools/transcribe.py --model small --language zh --terms '器型、纹样
 |---|---|
 | GET items/编号/voice | 音频时长、事件、转写、音频路径 |
 | GET items/编号/voice.wav | 需鉴权的原音 |
-| GET voice/pending | 待转写编号，仅 Agent 或负责人 |
-| POST items/编号/transcript | 回写一次，正文形如 `[{"ms":1500,"text":"这里的入口不够明显"}]`，仅 Agent 或负责人 |
+| GET voice/pending | 待转写编号，转写进程、Agent 或负责人 |
+| POST items/编号/transcript | 回写一次，正文形如 `[{"ms":1500,"text":"这里的入口不够明显"}]`，转写进程、Agent 或负责人 |

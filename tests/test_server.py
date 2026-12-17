@@ -33,7 +33,7 @@ class ServerTest(unittest.TestCase):
                     'open(%r, "a").write("|".join([e["FB_DEPLOY_ACTION"], e["FB_DEPLOY_ID"], e["FB_DEPLOY_REF"], e["FB_ROLLBACK_ID"], str("FB_TEAM_CODE" in e)]) + "\\n")\n'
                     'time.sleep(float(e["FB_DEPLOY_REF"][5:]) if e["FB_DEPLOY_REF"].startswith("slow-") else 0)\n'
                     'print("done", e["FB_DEPLOY_ID"]); sys.exit(1 if e["FB_DEPLOY_REF"] == "bad" else 0)\n' % cls.log)
-        env = dict(os.environ, FB_LINKS=json.dumps([{'name': '内部看板', 'url': '/admin/home.html', 'roles': ['admin'], 'dock': True}, {'name': '规范', 'url': 'https://example.com/spec'}, {'name': '坏的', 'url': 'javascript:alert(1)'}]), FB_TEAM_CODE='team-code', FB_ADMIN_CODE='admin-code', FB_AGENT_CODE='agent-key', FB_AGENT_ENROLL='enroll-once', FB_STUCK_MIN='0', FB_DB=os.path.join(cls.tmp.name, 'fb.db'), FB_PORT=str(cls.port), FB_SITE='https://example.com/',
+        env = dict(os.environ, FB_LINKS=json.dumps([{'name': '内部看板', 'url': '/admin/home.html', 'roles': ['admin'], 'dock': True}, {'name': '规范', 'url': 'https://example.com/spec'}, {'name': '坏的', 'url': 'javascript:alert(1)'}]), FB_TEAM_CODE='team-code', FB_ADMIN_CODE='admin-code', FB_AGENT_CODE='agent-key', FB_TRANSCRIBE_CODE='speech-key', FB_AGENT_ENROLL='enroll-once', FB_STUCK_MIN='0', FB_DB=os.path.join(cls.tmp.name, 'fb.db'), FB_PORT=str(cls.port), FB_SITE='https://example.com/',
                    FB_NOTIFY_URL=f'http://127.0.0.1:{cls.hook.server_port}/hook', FB_DEPLOY_CMD=f'{sys.executable} -I {script}')
         cls.proc = subprocess.Popen([sys.executable, '-I', os.path.join(ROOT, 'server', 'fb_server.py')], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         cls.base = f'http://127.0.0.1:{cls.port}/api/fb/'
@@ -108,7 +108,12 @@ class ServerTest(unittest.TestCase):
         self.assertIn(it['id'],json.loads(self.req('voice/pending',key='agent-key')[1])['items'])
         data = [{'ms':300,'text':'找不到新建入口'}]
         self.assertEqual(self.req(path+'transcript',data)[0],403)
-        self.assertEqual(self.req(path+'transcript',data,key='agent-key')[0],200)
+        self.assertEqual(self.req('items',key='speech-key')[0],403)
+        self.assertEqual(self.req('mcp',{},key='speech-key')[0],403)
+        self.assertEqual(self.req('voice/pending',key='speech-key')[0],200)
+        self.assertEqual(self.req(path+'voice.wav',key='speech-key')[0],200)
+        self.assertEqual(self.req(path+'transcript',data,key='speech-key')[0],200)
+        self.assertEqual(self.req(path+'voice.wav',key='speech-key')[0],409)
         self.assertEqual(self.req(path+'transcript',data,key='agent-key')[0],409)
         err, result = self.call('get_task', {'id':it['id']})
         self.assertFalse(err)
